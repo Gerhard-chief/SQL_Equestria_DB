@@ -45,7 +45,7 @@ CREATE TABLE MLP.employees (
     id_employee          INT          IDENTITY(1, 1) PRIMARY KEY,
     name_employee        NVARCHAR(50) NOT NULL,
     role_employee        NVARCHAR(50) NOT NULL,
-    id_location_employee INT, 
+    id_location_employee INT          NULL,
     is_active            BIT          NOT NULL DEFAULT 1,
     
     CONSTRAINT FK_employees_locations
@@ -61,8 +61,8 @@ CREATE TABLE farm.storage_places (
 );
 
 -- 6. Supply Locations (External suppliers)
-CREATE TABLE farm.supply_locations (
-    id_supply_location INT IDENTITY(1,1) PRIMARY KEY,
+CREATE TABLE farm.counterparty_locations (
+    id_counterparty_location INT IDENTITY(1,1) PRIMARY KEY,
     name               NVARCHAR(100) NOT NULL,
     location_type      NVARCHAR(50)  NOT NULL, -- 'Orchard', 'Farm', 'Ranch', 'Windmill', 'Importer'
     city               NVARCHAR(50)  NULL,
@@ -74,13 +74,14 @@ CREATE TABLE farm.supply_locations (
 -- 7. Stock Movements (Main Fact Table)
 CREATE TABLE farm.stock_movements (
     id_movement        INT           IDENTITY(1, 1) PRIMARY KEY,
-    date_move          DATETIME2     NOT NULL DEFAULT (SYSDATETIME()),
+    date_move          DATETIME2(0)  NOT NULL DEFAULT (SYSDATETIME()), --It can be scaled up later by adjusting the precision.
     id_products        INT           NOT NULL,
     quantity           DECIMAL(12,3) NOT NULL,
     id_employee        INT           NOT NULL,
     storage_place_id   INT           NOT NULL,
-    id_supply_location INT           NULL, -- Links to the new supply_locations table
+    id_counterparty_location INT           NULL, -- Links to the new supply_locations table
     id_movement_type   INT           NOT NULL,
+    movement_note      NVARCHAR(250) NULL,
 
     CONSTRAINT CK_stock_movements_quantity CHECK (quantity > 0),
 
@@ -97,9 +98,9 @@ CREATE TABLE farm.stock_movements (
         REFERENCES farm.storage_places (storage_place_id),
 
     -- Updated Foreign Key to point to supply_locations
-    CONSTRAINT FK_stock_movements_supply_locations
-        FOREIGN KEY (id_supply_location)
-        REFERENCES farm.supply_locations (id_supply_location),
+    CONSTRAINT FK_stock_movements_counterparty_locations
+        FOREIGN KEY (id_counterparty_location)
+        REFERENCES farm.counterparty_locations (id_counterparty_location),
 
     CONSTRAINT FK_stock_movements_type
         FOREIGN KEY (id_movement_type)

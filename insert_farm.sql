@@ -78,7 +78,7 @@ VALUES
     (N'Quarantine Zone', 500);   -- ID 4
 
 -- 5. Supply Locations (External providers)
-INSERT INTO farm.supply_locations (name, location_type, city, region, description)
+INSERT INTO farm.counterparty_locations (name, location_type, city, region, description)
 VALUES
     -- Fruit Orchards & Ranches
     (N'Sweet Apple Acres', N'Orchard', N'Ponyville', N'Central Equestria', N'Family orchard of the Apple family, main source of apples and some vegetables.'), -- ID 1
@@ -95,7 +95,12 @@ VALUES
     (N'White Tail Woods Farms', N'Farm', N'White Tail Woods', N'Western Equestria', N'Small farms in the woods, supplying forest berries and specialty crops.'), -- ID 8
     
     -- Importers
-    (N'Zecora''s Hut', N'Importer', N'Everfree Forest', N'Everfree Forest', N'Exotic fruit and herb importer, source of rare ingredients like blood oranges.'); -- ID 9
+    (N'Zecora''s Hut', N'Importer', N'Everfree Forest', N'Everfree Forest', N'Exotic fruit and herb importer, source of rare ingredients like blood oranges.'), -- ID 9
+   
+   --Others
+    (N'Sugarcube Corner', N'Bakery', N'Ponyville', N'Central Equestria', null),
+    (N'Canterlot Castle', N'Castle', N'Canterlot', null, null),
+    (N'Ponyville Market', N'Market', N'Ponyville', N'Central Equestria', null);
 
 -- 6. Products (Full List)
 INSERT INTO farm.products (
@@ -188,63 +193,118 @@ INSERT INTO farm.products (
 -- ==========================================
 -- STOCK MOVEMENTS (Simulating 2025)
 -- ==========================================
--- Note: 
--- 1 = Receipt (Income)
--- 2 = Issue (Outcome/Sale/Spoilage)
--- id_supply_location can be NULL for Issues (goods leaving the farm).
-
-INSERT INTO farm.stock_movements (date_move, id_products, quantity, id_employee, storage_place_id, id_movement_type, id_supply_location)
-VALUES
-    -- 🌱 SPRING
-    -- Receipt: 100kg Strawberries from Carrot Farm (Wait, Carrot Farm? Let's assume they grow berries too, or use Hearthlands)
-    ('2025-03-15T10:00:00', 46, 100, 2, 2, 1, 7), 
-    -- Issue: 10kg Strawberries spoiled (Spoilage)
-    ('2025-03-20T14:30:00', 46, 10, 2, 4, 2, NULL), 
-    -- Receipt: 200 pieces of Lettuce from Hearthlands
-    ('2025-04-10T09:00:00', 20, 200, 2, 2, 1, 7),
-
-    -- ☀️ SUMMER
-    -- Receipt: 150kg Cherries from Cherry Hill Ranch
-    ('2025-06-01T08:00:00', 44, 150, 19, 2, 1, 3), 
-    -- Receipt: 300 pieces of Corn from Sweet Apple Acres
-    ('2025-07-15T11:00:00', 36, 300, 2, 1, 1, 1), 
-    -- Issue: 50kg Cherries sold to Ponyville Market (id_supply_location is NULL)
-    ('2025-06-05T12:00:00', 44, 50, 2, 1, 2, NULL),
-    -- Receipt: 80kg Tomatoes from Hooffield Farms
-    ('2025-08-01T09:30:00', 23, 80, 21, 1, 1, 5),
-
-    -- 🍎 AUTUMN (Harvest Season)
-    -- Receipt: 500kg Apples (Gala) from Sweet Apple Acres
-    ('2025-09-01T08:00:00', 4, 500, 2, 1, 1, 1), 
-    -- Receipt: 400kg Apples (Granny Smith) from Sweet Apple Acres
-    ('2025-09-02T09:00:00', 1, 400, 2, 1, 1, 1),
-    -- Receipt: 200kg Pumpkins from Sweet Apple Acres
-    ('2025-10-15T10:00:00', 40, 200, 2, 3, 1, 1),
-    -- Issue: 100kg Apples sold for Harvest Festival
-    ('2025-10-20T15:00:00', 4, 100, 2, 1, 2, NULL),
-    -- Receipt: 300kg Cabbage (White) from Hooffield Farms
-    ('2025-11-01T09:00:00', 26, 300, 21, 1, 1, 5),
-
-    -- ❄️ WINTER
-    -- Receipt: 50kg Oranges from Zecora's Hut
-    ('2025-12-05T13:00:00', 43, 50, 18, 2, 1, 9),
-    -- Issue: 200kg Apples sold for Hearth's Warming
-    ('2025-12-20T10:00:00', 1, 200, 2, 1, 2, NULL),
-    -- Issue: 150kg Potatoes sold for Hearth's Warming
-    ('2025-12-22T11:00:00', 11, 150, 2, 4, 2, NULL),
-
-    -- 🔄 INTERNAL TRANSFERS (Receipt to different barn)
-    -- Issue: Move 100kg Gala Apples from Main Barn to Cold Cellar
-    ('2025-09-10T09:00:00', 4, 100, 2, 1, 2, NULL),
-    -- Receipt: Receive 100kg Gala Apples into Cold Cellar (id_supply_location = NULL because it's internal)
-    ('2025-09-10T09:05:00', 4, 100, 2, 2, 1, NULL),
-
-    -- 📉 SPOILAGE / QUARANTINE
-    -- Issue: 20kg Tomatoes spoiled and moved to Quarantine
-    ('2025-08-15T16:00:00', 23, 20, 2, 4, 2, NULL),
-    
-    -- 🌟 EXTRA DATA FOR ZECORA
-    -- Receipt: 30kg Blood Oranges from Zecora
-    ('2025-12-10T14:00:00', 44, 30, 18, 2, 1, 9),
-    -- Issue: 10kg Blood Oranges sold as premium goods
-    ('2025-12-15T12:00:00', 44, 10, 2, 2, 2, NULL);
+INSERT INTO farm.stock_movements
+    (date_move, id_products, quantity, id_employee, storage_place_id,
+     id_movement_type, id_counterparty_location, movement_note)
+SELECT v.moved_at,
+       (SELECT p.id_products FROM farm.products AS p WHERE p.name_products = v.product AND p.variety = v.variety),
+       v.qty,
+       (SELECT e.id_employee FROM MLP.employees AS e WHERE e.name_employee = v.employee),
+       (SELECT s.storage_place_id FROM farm.storage_places AS s WHERE s.place_name = v.store),
+       (SELECT m.id_movement_type FROM farm.movement_types AS m WHERE m.name_movement_type = v.kind),
+       CASE WHEN v.party IS NULL THEN NULL ELSE COALESCE(
+           (SELECT c.id_counterparty_location FROM farm.counterparty_locations AS c WHERE c.name = v.party),
+           -1) END, -- Missing named party must fail the foreign key in this seed database.
+       v.note
+FROM (VALUES
+    (N'2025-09-01T08:00:00', N'Apple', N'Gala', 500, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-09-01T09:00:00', N'Apple', N'Gala', 100, N'Applejack', N'Main Barn', N'Issue', NULL, N'Transfer 01'),
+    (N'2025-09-01T10:00:00', N'Apple', N'Gala', 100, N'Applejack', N'Cold Cellar', N'Receipt', NULL, N'Transfer 01'),
+    (N'2025-09-02T11:00:00', N'Apple', N'Gala', 100, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-09-04T08:00:00', N'Apple', N'Granny Smith', 72, N'Big McIntosh', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-09-04T09:00:00', N'Apple', N'Granny Smith', 12, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Transfer 02'),
+    (N'2025-09-04T10:00:00', N'Apple', N'Granny Smith', 12, N'Big McIntosh', N'Cold Cellar', N'Receipt', NULL, N'Transfer 02'),
+    (N'2025-09-05T11:00:00', N'Apple', N'Granny Smith', 31, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-09-07T08:00:00', N'Apple', N'Red Delicious', 74, N'Applejack', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-09-07T09:00:00', N'Apple', N'Red Delicious', 12, N'Applejack', N'Main Barn', N'Issue', NULL, N'Transfer 03'),
+    (N'2025-09-07T10:00:00', N'Apple', N'Red Delicious', 12, N'Applejack', N'Cold Cellar', N'Receipt', NULL, N'Transfer 03'),
+    (N'2025-09-08T11:00:00', N'Apple', N'Red Delicious', 32, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-09-10T08:00:00', N'Pear', N'Conference', 76, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-09-10T09:00:00', N'Pear', N'Conference', 12, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Transfer 04'),
+    (N'2025-09-10T10:00:00', N'Pear', N'Conference', 12, N'Big McIntosh', N'Cold Cellar', N'Receipt', NULL, N'Transfer 04'),
+    (N'2025-09-11T11:00:00', N'Pear', N'Conference', 33, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-09-16T08:00:00', N'Carrot', N'Standard', 80, N'Big McIntosh', N'Main Barn', N'Receipt', N'Carrot Farm', N'Delivery'),
+    (N'2025-09-16T09:00:00', N'Carrot', N'Standard', 12, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Transfer 06'),
+    (N'2025-09-16T10:00:00', N'Carrot', N'Standard', 12, N'Big McIntosh', N'Cold Cellar', N'Receipt', NULL, N'Transfer 06'),
+    (N'2025-09-17T11:00:00', N'Carrot', N'Standard', 35, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-09-19T08:00:00', N'Onion', N'Yellow', 82, N'Applejack', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-09-19T09:00:00', N'Onion', N'Yellow', 12, N'Applejack', N'Main Barn', N'Issue', NULL, N'Transfer 07'),
+    (N'2025-09-19T10:00:00', N'Onion', N'Yellow', 12, N'Applejack', N'Cold Cellar', N'Receipt', NULL, N'Transfer 07'),
+    (N'2025-09-20T11:00:00', N'Onion', N'Yellow', 36, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-09-22T08:00:00', N'Cabbage', N'White', 84, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-09-22T09:00:00', N'Cabbage', N'White', 12, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Transfer 08'),
+    (N'2025-09-22T10:00:00', N'Cabbage', N'White', 12, N'Big McIntosh', N'Cold Cellar', N'Receipt', NULL, N'Transfer 08'),
+    (N'2025-09-23T11:00:00', N'Cabbage', N'White', 37, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-09-25T08:00:00', N'Pumpkin', N'Regular', 86, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-09-25T09:00:00', N'Pumpkin', N'Regular', 12, N'Applejack', N'Main Barn', N'Issue', NULL, N'Transfer 05'),
+    (N'2025-09-25T10:00:00', N'Pumpkin', N'Regular', 12, N'Applejack', N'Cold Cellar', N'Receipt', NULL, N'Transfer 05'),
+    (N'2025-09-26T11:00:00', N'Pumpkin', N'Regular', 38, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-09-28T08:00:00', N'Orange', N'Blood Orange', 88, N'Big McIntosh', N'Main Barn', N'Receipt', N'Zecora''s Hut', N'Delivery'),
+    (N'2025-09-29T11:00:00', N'Orange', N'Blood Orange', 39, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-10-01T08:00:00', N'Potato', N'Red', 90, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-10-02T11:00:00', N'Potato', N'Red', 40, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-04T08:00:00', N'Apple', N'Pink Lady', 92, N'Big McIntosh', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-10-05T11:00:00', N'Apple', N'Pink Lady', 92, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-10-07T08:00:00', N'Apple', N'Gala', 94, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-10-08T11:00:00', N'Apple', N'Gala', 42, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-10-09T08:00:00', N'Apple', N'Gala', 2, N'Applejack', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-09T12:00:00', N'Apple', N'Gala', 10, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-10T08:00:00', N'Apple', N'Granny Smith', 96, N'Big McIntosh', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-10-11T11:00:00', N'Apple', N'Granny Smith', 43, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-12T08:00:00', N'Apple', N'Granny Smith', 2, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-13T08:00:00', N'Apple', N'Red Delicious', 98, N'Applejack', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-10-14T11:00:00', N'Apple', N'Red Delicious', 44, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-10-15T08:00:00', N'Apple', N'Red Delicious', 2, N'Applejack', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-16T08:00:00', N'Pear', N'Conference', 100, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-10-17T11:00:00', N'Pear', N'Conference', 45, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-10-18T08:00:00', N'Pear', N'Conference', 2, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-22T08:00:00', N'Carrot', N'Standard', 104, N'Big McIntosh', N'Main Barn', N'Receipt', N'Carrot Farm', N'Delivery'),
+    (N'2025-10-23T11:00:00', N'Carrot', N'Standard', 47, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-10-24T08:00:00', N'Carrot', N'Standard', 2, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-25T08:00:00', N'Onion', N'Yellow', 106, N'Applejack', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-10-26T11:00:00', N'Onion', N'Yellow', 48, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-10-27T08:00:00', N'Potato', N'Russet', 120, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-10-27T08:00:00', N'Onion', N'Yellow', 2, N'Applejack', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-27T12:00:00', N'Onion', N'Yellow', 10, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-28T08:00:00', N'Cabbage', N'White', 108, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-10-28T11:00:00', N'Potato', N'Russet', 60, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-29T11:00:00', N'Cabbage', N'White', 49, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-10-30T08:00:00', N'Cabbage', N'White', 2, N'Big McIntosh', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-10-31T08:00:00', N'Pumpkin', N'Regular', 110, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-11-01T11:00:00', N'Pumpkin', N'Regular', 50, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-11-03T08:00:00', N'Orange', N'Blood Orange', 112, N'Big McIntosh', N'Main Barn', N'Receipt', N'Zecora''s Hut', N'Delivery'),
+    (N'2025-11-04T11:00:00', N'Orange', N'Blood Orange', 51, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-11-06T08:00:00', N'Potato', N'Red', 114, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-11-07T11:00:00', N'Potato', N'Red', 52, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-11-09T08:00:00', N'Apple', N'Pink Lady', 116, N'Big McIntosh', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-11-10T11:00:00', N'Apple', N'Pink Lady', 116, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-11-12T08:00:00', N'Apple', N'Gala', 118, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-11-13T11:00:00', N'Apple', N'Gala', 31, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-11-14T12:00:00', N'Apple', N'Gala', 10, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-11-15T08:00:00', N'Apple', N'Granny Smith', 120, N'Big McIntosh', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-11-16T11:00:00', N'Apple', N'Granny Smith', 32, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-11-18T08:00:00', N'Apple', N'Red Delicious', 122, N'Applejack', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-11-19T11:00:00', N'Apple', N'Red Delicious', 33, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-11-21T08:00:00', N'Pear', N'Conference', 124, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-11-22T11:00:00', N'Pear', N'Conference', 34, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-11-27T08:00:00', N'Carrot', N'Standard', 128, N'Big McIntosh', N'Main Barn', N'Receipt', N'Carrot Farm', N'Delivery'),
+    (N'2025-11-28T11:00:00', N'Carrot', N'Standard', 36, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-11-30T08:00:00', N'Onion', N'Yellow', 130, N'Applejack', N'Main Barn', N'Receipt', N'Hearthlands Farms', N'Delivery'),
+    (N'2025-12-01T11:00:00', N'Onion', N'Yellow', 37, N'Applejack', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-12-03T08:00:00', N'Potato', N'Russet', 120, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-12-03T08:00:00', N'Cabbage', N'White', 132, N'Big McIntosh', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-12-04T11:00:00', N'Potato', N'Russet', 60, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-12-04T11:00:00', N'Cabbage', N'White', 38, N'Big McIntosh', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-12-05T08:00:00', N'Potato', N'Russet', 2, N'Applejack', N'Main Barn', N'Issue', NULL, N'Spoilage'),
+    (N'2025-12-06T08:00:00', N'Pumpkin', N'Regular', 134, N'Applejack', N'Main Barn', N'Receipt', N'Sweet Apple Acres', N'Delivery'),
+    (N'2025-12-07T11:00:00', N'Pumpkin', N'Regular', 39, N'Applejack', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-12-09T08:00:00', N'Orange', N'Blood Orange', 136, N'Big McIntosh', N'Main Barn', N'Receipt', N'Zecora''s Hut', N'Delivery'),
+    (N'2025-12-10T11:00:00', N'Orange', N'Blood Orange', 40, N'Big McIntosh', N'Main Barn', N'Issue', N'Sugarcube Corner', N'Sale'),
+    (N'2025-12-11T12:00:00', N'Orange', N'Blood Orange', 10, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-12-12T08:00:00', N'Potato', N'Red', 138, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-12-13T11:00:00', N'Potato', N'Red', 41, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale'),
+    (N'2025-12-15T08:00:00', N'Apple', N'Pink Lady', 140, N'Big McIntosh', N'Main Barn', N'Receipt', N'Appleloosa Orchard', N'Delivery'),
+    (N'2025-12-16T11:00:00', N'Apple', N'Pink Lady', 140, N'Big McIntosh', N'Main Barn', N'Issue', N'Ponyville Market', N'Sale'),
+    (N'2025-12-18T08:00:00', N'Potato', N'Russet', 120, N'Applejack', N'Main Barn', N'Receipt', N'Hooffield Farms', N'Delivery'),
+    (N'2025-12-19T11:00:00', N'Potato', N'Russet', 60, N'Applejack', N'Main Barn', N'Issue', N'Canterlot Castle', N'Sale')
+) AS v(moved_at, product, variety, qty, employee, store, kind, party, note);

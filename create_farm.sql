@@ -28,9 +28,15 @@ CREATE TABLE farm.products (
 
 -- 2. Locations (Where employees live/work)
 CREATE TABLE MLP.locations (
-    id_location    INT          IDENTITY(1, 1) PRIMARY KEY,
-    name_location  NVARCHAR(50) NOT NULL,
-    city_location  NVARCHAR(50) NOT NULL
+    id_location             INT          IDENTITY(1, 1) PRIMARY KEY,
+    region                  NVARCHAR(50) NULL,
+    name_location           NVARCHAR(100) NOT NULL,
+    city_location           NVARCHAR(50) NULL,
+    street_location         NVARCHAR(50) NULL,
+    house_number            NVARCHAR(50) NULL,
+    location_type           NVARCHAR(50) NULL,
+    description_location    NVARCHAR(255) NULL,
+    is_active               BIT NOT NULL DEFAULT (1)
 );
 
 -- 3. Movement Types (Receipt, Issue, etc.)
@@ -60,19 +66,8 @@ CREATE TABLE farm.storage_places (
     capacity_kg       SMALLINT    NOT NULL CHECK (capacity_kg > 0)
 );
 
--- 6. Supply Locations (External suppliers)
-CREATE TABLE farm.counterparty_locations (
-    id_counterparty_location INT IDENTITY(1,1) PRIMARY KEY,
-    name               NVARCHAR(100) NOT NULL,
-    location_type      NVARCHAR(50)  NOT NULL, -- 'Orchard', 'Farm', 'Ranch', 'Windmill', 'Importer'
-    city               NVARCHAR(50)  NULL,
-    region             NVARCHAR(50)  NULL,
-    description        NVARCHAR(255) NULL,
-    is_active          BIT NOT NULL DEFAULT 1
-);
 
-
--- 7. Order_status
+-- 6. Order_status
 CREATE TABLE farm.order_status (
     id_order_status                 INT           IDENTITY(1, 1) PRIMARY KEY,
     name_status                     NVARCHAR(30)  NOT NULL,
@@ -81,7 +76,7 @@ CREATE TABLE farm.order_status (
 
 );
 
--- 8. Delivery_status
+-- 7. Delivery_status
 CREATE TABLE farm.delivery_status (
     id_delivery_status                 INT           IDENTITY(1, 1) PRIMARY KEY,
     name_status                     NVARCHAR(30)  NOT NULL,
@@ -91,7 +86,7 @@ CREATE TABLE farm.delivery_status (
 );
 
 
--- 9. Orders (Main Orders Table)
+-- 8. Orders (Main Orders Table)
 CREATE TABLE farm.orders (
     id_order                 INT           IDENTITY(1, 1) PRIMARY KEY,
     order_date               DATETIME2(0)  NOT NULL DEFAULT (SYSDATETIME()), --It can be scaled up later by adjusting the precision.
@@ -113,7 +108,7 @@ CREATE TABLE farm.orders (
 
 );
 
--- 10. Orders_items
+-- 9. Orders_items
 CREATE TABLE farm.order_items (
     id_order_item           INT           IDENTITY(1, 1) PRIMARY KEY,
     id_order                 INT           NOT NULL,
@@ -129,17 +124,18 @@ CREATE TABLE farm.order_items (
         REFERENCES farm.products (id_products),
 
     CONSTRAINT CK_order_items_quantity CHECK (quantity > 0),
+    CONSTRAINT UQ_order_items_order_product UNIQUE (id_order, id_products)
 
 );
 
--- 11. Delivery
+-- 10. Delivery
 CREATE TABLE farm.delivery (
     id_delivery                 INT           IDENTITY(1, 1) PRIMARY KEY,
     planning_delivery_date      DATETIME2(0)  NOT NULL, 
     fact_delivery_date          DATETIME2(0)  NULL,
     id_order                    INT           NOT NULL,
     id_employee_delivery        INT           NOT NULL,
-    id_counterparty_locations   INT           NOT NULL,
+    id_delivery_location   INT           NOT NULL,
     id_delivery_status          INT           NOT NULL,
 
     CONSTRAINT FK_id_order_delivery
@@ -154,13 +150,16 @@ CREATE TABLE farm.delivery (
         FOREIGN KEY (id_delivery_status)
         REFERENCES farm.delivery_status (id_delivery_status),
 
-    CONSTRAINT FK_id_counterparty_locations
-        FOREIGN KEY (id_counterparty_locations)
-        REFERENCES farm.counterparty_locations (id_counterparty_location)
+    CONSTRAINT FK_delivery_locations
+        FOREIGN KEY (id_delivery_location)
+        REFERENCES MLP.locations (id_location),
+
+    CONSTRAINT UQ_delivery_id_order
+        UNIQUE (id_delivery, id_order)
 
 );
 
--- 12. Delivery_items
+-- 11. Delivery_items
 CREATE TABLE farm.delivery_items (
     id_delivery_item         INT           IDENTITY(1, 1) PRIMARY KEY,
     id_order                 INT           NOT NULL,
@@ -168,21 +167,21 @@ CREATE TABLE farm.delivery_items (
     id_products              INT           NOT NULL,
     quantity                 DECIMAL(12,3) NOT NULL,
 
-    CONSTRAINT FK_id_order_delivery_items
-        FOREIGN KEY (id_delivery)
-        REFERENCES farm.delivery (id_delivery),
-
-    CONSTRAINT FK_id_products_for_delivery
-        FOREIGN KEY (id_products)
-        REFERENCES farm.products (id_products),
-
     CONSTRAINT CK_delivery_items_quantity CHECK (quantity > 0),
 
-    CONSTRAINT UQ_delivery_order_product UNIQUE (id_order, id_products)
+    CONSTRAINT UQ_delivery_items_delivery_product UNIQUE (id_delivery, id_products),
+
+    CONSTRAINT FK_id_delivery
+        FOREIGN KEY (id_delivery, id_order)
+        REFERENCES farm.delivery (id_delivery, id_order),
+
+    CONSTRAINT FK_id_order_items
+        FOREIGN KEY (id_order, id_products)
+        REFERENCES farm.order_items (id_order, id_products)
 
 );
 
--- 13. Stock Movements (Main Fact Table)
+-- 12. Stock Movements (Main Fact Table)
 CREATE TABLE farm.stock_movements (
     id_movement        INT           IDENTITY(1, 1) PRIMARY KEY,
     date_move          DATETIME2(0)  NOT NULL DEFAULT (SYSDATETIME()), --It can be scaled up later by adjusting the precision.
@@ -190,7 +189,7 @@ CREATE TABLE farm.stock_movements (
     quantity           DECIMAL(12,3) NOT NULL,
     id_employee        INT           NOT NULL,
     storage_place_id   INT           NOT NULL,
-    id_counterparty_location INT           NULL, -- Links to the new supply_locations table
+    id_counterparty_location        INT           NULL,
     id_movement_type   INT           NOT NULL,
     id_order           INT           NULL,
     movement_note      NVARCHAR(250) NULL,
@@ -210,10 +209,9 @@ CREATE TABLE farm.stock_movements (
         FOREIGN KEY (storage_place_id)
         REFERENCES farm.storage_places (storage_place_id),
 
-    -- Updated Foreign Key to point to supply_locations
     CONSTRAINT FK_stock_movements_counterparty_locations
         FOREIGN KEY (id_counterparty_location)
-        REFERENCES farm.counterparty_locations (id_counterparty_location),
+        REFERENCES MLP.locations (id_location),
 
     CONSTRAINT FK_stock_movements_type
         FOREIGN KEY (id_movement_type)

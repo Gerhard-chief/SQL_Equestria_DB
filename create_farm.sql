@@ -16,6 +16,7 @@ CREATE TABLE farm.products (
     shelf_life_days     SMALLINT      NOT NULL,
     retail_price        DECIMAL(12,2) NULL,
     base_unit           NVARCHAR(20)  NOT NULL,
+    kg_per_base_unit    DECIMAL(8,3)  NOT NULL,
     storage_temp_min    DECIMAL(5,2)  NOT NULL,
     storage_temp_max    DECIMAL(5,2)  NOT NULL,
     storage_conditions  NVARCHAR(100) NULL,
@@ -23,7 +24,10 @@ CREATE TABLE farm.products (
     CONSTRAINT UQ_products_name_variety UNIQUE (name_products, variety),
     CONSTRAINT CK_products_min_max CHECK (storage_temp_min <= storage_temp_max),
     CONSTRAINT CK_products_shelf_life CHECK (shelf_life_days >= 0),
-    CONSTRAINT CK_products_retail_price CHECK (retail_price >= 0)
+    CONSTRAINT CK_products_retail_price CHECK (retail_price >= 0),
+    CONSTRAINT CK_products_unit_weight CHECK (
+    kg_per_base_unit > 0
+    AND (base_unit <> N'kg' OR kg_per_base_unit = 1))
 );
 
 -- 2. Locations (Where employees live/work)
@@ -110,10 +114,11 @@ CREATE TABLE farm.orders (
 
 -- 9. Orders_items
 CREATE TABLE farm.order_items (
-    id_order_item           INT           IDENTITY(1, 1) PRIMARY KEY,
+    id_order_item            INT           IDENTITY(1, 1) PRIMARY KEY,
     id_order                 INT           NOT NULL,
     id_products              INT           NOT NULL,
     quantity                 DECIMAL(12,3) NOT NULL,
+    unit_price               DECIMAL(12,2) NOT NULL,
 
     CONSTRAINT FK_id_order
         FOREIGN KEY (id_order)
@@ -124,7 +129,8 @@ CREATE TABLE farm.order_items (
         REFERENCES farm.products (id_products),
 
     CONSTRAINT CK_order_items_quantity CHECK (quantity > 0),
-    CONSTRAINT UQ_order_items_order_product UNIQUE (id_order, id_products)
+    CONSTRAINT UQ_order_items_order_product UNIQUE (id_order, id_products),
+    CONSTRAINT CK_order_items_unit_price CHECK (unit_price >= 0)
 
 );
 
@@ -191,7 +197,7 @@ CREATE TABLE farm.stock_movements (
     storage_place_id   INT           NOT NULL,
     id_counterparty_location        INT           NULL,
     id_movement_type   INT           NOT NULL,
-    id_order           INT           NULL,
+    id_delivery        INT           NULL,
     movement_note      NVARCHAR(250) NULL,
 
 
@@ -217,7 +223,7 @@ CREATE TABLE farm.stock_movements (
         FOREIGN KEY (id_movement_type)
         REFERENCES farm.movement_types (id_movement_type),
 
-    CONSTRAINT FK_id_order_stock_movements
-        FOREIGN KEY (id_order)
-        REFERENCES farm.orders (id_order)
+    CONSTRAINT FK_stock_movements_delivery_items
+        FOREIGN KEY (id_delivery, id_products)
+        REFERENCES farm.delivery_items (id_delivery, id_products)
 );

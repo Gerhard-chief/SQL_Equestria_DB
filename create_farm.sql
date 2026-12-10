@@ -43,11 +43,59 @@ CREATE TABLE MLP.locations (
     is_active               BIT NOT NULL DEFAULT (1)
 );
 
+-- Calendar: one row per day, including days with no deliveries.
+CREATE TABLE MLP.calendar (
+    calendar_date   DATE NOT NULL,
+    calendar_year   AS YEAR(calendar_date),
+    calendar_month  AS MONTH(calendar_date),
+    month_start     AS DATEFROMPARTS(YEAR(calendar_date), MONTH(calendar_date), 1),
+
+    CONSTRAINT PK_calendar PRIMARY KEY (calendar_date)
+);
+
+-- One occurrence per date and venue. NULL venue means Equestria-wide.
+CREATE TABLE MLP.holidays (
+    id_holiday      INT IDENTITY(1, 1) PRIMARY KEY,
+    holiday_date    DATE NOT NULL,
+    holiday_name    NVARCHAR(80) NOT NULL,
+    id_location     INT NULL,
+
+    CONSTRAINT FK_holidays_calendar FOREIGN KEY (holiday_date)
+        REFERENCES MLP.calendar (calendar_date),
+    CONSTRAINT FK_holidays_location FOREIGN KEY (id_location)
+        REFERENCES MLP.locations (id_location),
+    CONSTRAINT UQ_holidays_date_name_location
+        UNIQUE (holiday_date, holiday_name, id_location)
+);
+
+-- One observation per weather location and day.
+CREATE TABLE MLP.weather_daily (
+    weather_date    DATE NOT NULL,
+    id_location     INT NOT NULL,
+    weather_type    NVARCHAR(30) NOT NULL,
+    temperature_c   DECIMAL(4,1) NOT NULL,
+    wind_kmh        DECIMAL(5,1) NOT NULL,
+    weather_note    NVARCHAR(250) NULL,
+
+    CONSTRAINT PK_weather_daily PRIMARY KEY (weather_date, id_location),
+    CONSTRAINT FK_weather_daily_calendar FOREIGN KEY (weather_date)
+        REFERENCES MLP.calendar (calendar_date),
+    CONSTRAINT FK_weather_daily_location FOREIGN KEY (id_location)
+        REFERENCES MLP.locations (id_location),
+    CONSTRAINT CK_weather_daily_wind CHECK (wind_kmh >= 0),
+    CONSTRAINT CK_weather_daily_type CHECK (weather_type IN (
+        N'Clear', N'Cloudy', N'Rain', N'Storm', N'Fog', N'Snow', N'Blizzard'
+    ))
+);
+
 -- 3. Movement Types (Receipt, Issue, etc.)
 CREATE TABLE farm.movement_types (
     id_movement_type    INT          IDENTITY(1, 1) PRIMARY KEY,
-    name_movement_type  NVARCHAR(50) NOT NULL UNIQUE,
-    coefficient         SMALLINT     NOT NULL CHECK (coefficient IN (-1, 1))
+    name_movement_type  NVARCHAR(50) NOT NULL,
+    coefficient         SMALLINT     NOT NULL,
+
+    CONSTRAINT UQ_name_movement_type UNIQUE(name_movement_type),
+    CONSTRAINT CK_coefficient_movement_types CHECK (coefficient IN (-1, 1))
 );
 
 -- 4. Employees
@@ -66,8 +114,11 @@ CREATE TABLE MLP.employees (
 -- 5. Storage Places (Internal barns/shelves)
 CREATE TABLE farm.storage_places (
     storage_place_id  INT         IDENTITY(1, 1) PRIMARY KEY,
-    place_name        NVARCHAR(50) NOT NULL UNIQUE, -- Changed to NVARCHAR for safety
-    capacity_kg       SMALLINT    NOT NULL CHECK (capacity_kg > 0)
+    place_name        NVARCHAR(50) NOT NULL,
+    capacity_kg       SMALLINT    NOT NULL,
+
+    CONSTRAINT UQ_place_name UNIQUE(place_name),
+    CONSTRAINT CK_capacity_kg CHECK (capacity_kg > 0)
 );
 
 
@@ -87,6 +138,45 @@ CREATE TABLE farm.delivery_status (
 
     CONSTRAINT UQ_delivery_status UNIQUE (name_status)
 
+);
+
+-- 8. Delivery_methods
+CREATE TABLE farm.delivery_methods (
+    id_delivery_methods                 INT           IDENTITY(1, 1) PRIMARY KEY,
+    name_methods                     NVARCHAR(30)  NOT NULL,
+    load_capacity                    SMALLINT NULL,
+    full_load_handling_minutes       SMALLINT NULL,
+ 
+    CONSTRAINT UQ_delivery_methods UNIQUE (name_methods),
+    CONSTRAINT CK_load_capacity    CHECK (load_capacity > 0)
+);
+
+-- 9. Delivery_routes
+CREATE TABLE farm.delivery_routes (
+    id_delivery_routes                 INT           IDENTITY(1, 1) PRIMARY KEY,
+    name_routes                     NVARCHAR(30)  NOT NULL,
+    id_routes_locations             INT  NOT NULL,
+    id_weather_location             INT  NULL, -- Pickup has no travel exposure.
+    id_delivery_methods             INT  NOT NULL,
+    outbound_minutes                INT NULL,
+    return_minutes                  INT NULL,
+    distance_km                     DECIMAL(10,2) NULL,
+
+    CONSTRAINT UQ_delivery_routes UNIQUE (name_routes),
+
+    CONSTRAINT FK_delivery_routes_weather_location
+        FOREIGN KEY (id_weather_location)
+        REFERENCES MLP.locations (id_location),
+
+    CONSTRAINT FK_id_routes_locations
+        FOREIGN KEY (id_routes_locations)
+        REFERENCES MLP.locations (id_location),
+
+    CONSTRAINT FK_id_delivery_methods
+        FOREIGN KEY (id_delivery_methods)
+        REFERENCES farm.delivery_methods (id_delivery_methods),
+
+    CONSTRAINT UQ_id_routes_locations_id_delivery_methods UNIQUE (id_routes_locations, id_delivery_methods)
 );
 
 
@@ -140,9 +230,13 @@ CREATE TABLE farm.delivery (
     planning_delivery_date      DATETIME2(0)  NOT NULL, 
     fact_delivery_date          DATETIME2(0)  NULL,
     id_order                    INT           NOT NULL,
-    id_employee_delivery        INT           NOT NULL,
-    id_delivery_location   INT           NOT NULL,
+    id_employee_delivery        INT           NULL,
+    id_delivery_location        INT           NOT NULL,
     id_delivery_status          INT           NOT NULL,
+    id_delivery_route           INT           NOT NULL,
+    loading_started_at          DATETIME2(0)  NULL,
+    departed_at                 DATETIME2(0)  NULL,
+    returned_at                 DATETIME2(0)  NULL,
 
     CONSTRAINT FK_id_order_delivery
         FOREIGN KEY (id_order)
@@ -160,8 +254,33 @@ CREATE TABLE farm.delivery (
         FOREIGN KEY (id_delivery_location)
         REFERENCES MLP.locations (id_location),
 
+    CONSTRAINT FK_id_delivery_route
+        FOREIGN KEY (id_delivery_route)
+        REFERENCES farm.delivery_routes (id_delivery_routes),
+
     CONSTRAINT UQ_delivery_id_order
-        UNIQUE (id_delivery, id_order)
+        UNIQUE (id_delivery, id_order),
+
+    CONSTRAINT CK_delivery_loading_before_departure CHECK (
+        departed_at IS NULL
+        OR (loading_started_at IS NOT NULL AND loading_started_at <= departed_at)
+    ),
+
+    CONSTRAINT CK_delivery_timeline CHECK (
+        (
+            departed_at IS NULL
+            OR fact_delivery_date IS NULL
+            OR fact_delivery_date >= departed_at
+        )
+        AND (
+            returned_at IS NULL
+            OR (
+                departed_at IS NOT NULL
+                AND fact_delivery_date IS NOT NULL
+                AND returned_at >= fact_delivery_date
+            )
+        )
+    )
 
 );
 
